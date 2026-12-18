@@ -1,0 +1,1658 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Minimalist Tabletop Chess</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800;900&display=swap');
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #1c1c1e;
+    }
+
+    /* Main full-viewport tabletop container */
+    #app-container {
+      position: relative;
+      width: 100%;
+      max-width: 480px;
+      height: 100dvh;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background-color: #f29268;
+      transition: background-color 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.5);
+    }
+
+    #app-container.turn-blue {
+      background-color: #63b1d8;
+    }
+
+    /* Semicircular Turn Indicator Arcs */
+    .turn-arc {
+      position: absolute;
+      left: 50%;
+      width: 90%;
+      max-width: 390px;
+      aspect-ratio: 2 / 1;
+      border: 3px solid rgba(255, 255, 255, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity: 0;
+      z-index: 4;
+    }
+
+    .turn-arc-bottom {
+      bottom: -26px;
+      border-bottom: none;
+      border-radius: 999px 999px 0 0;
+      transform: translateX(-50%) translateY(28px) scale(0.95);
+    }
+
+    .turn-arc-bottom.active {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+
+    .turn-arc-top {
+      top: -26px;
+      border-top: none;
+      border-radius: 0 0 999px 999px;
+      transform: translateX(-50%) translateY(-28px) scale(0.95) rotate(180deg);
+    }
+
+    .turn-arc-top.active {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1) rotate(180deg);
+    }
+
+    .turn-arc-text {
+      color: rgba(255, 255, 255, 0.94);
+      font-size: clamp(1rem, 4.2vw, 1.35rem);
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+      margin-bottom: 18px;
+    }
+
+    /* Board Wrapper - Completely stationary (NEVER rotates) */
+    #board-wrapper {
+      position: relative;
+      width: 94%;
+      max-width: 436px;
+      aspect-ratio: 1 / 1;
+      border: 3.5px solid #1e1e1e;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.25);
+      background-color: #1e1e1e;
+      z-index: 10;
+      border-radius: 6px;
+    }
+
+    #chessboard {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      width: 100%;
+      height: 100%;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    /* Hint & Danger Arrows SVG Overlay */
+    #hint-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 8;
+    }
+
+    /* Roblox-Style Bubble Chat Overlay Layer (allows bubbles to pop outside board edges) */
+    #bubble-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    .square {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    /* Crisp Peach-Orange & Sky-Blue Tabletop Aesthetic */
+    .square.light {
+      background-color: #fff6f1;
+    }
+
+    .square.dark {
+      background-color: #8b5e43;
+    }
+
+    /* Highlights */
+    .square.selected::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-color: rgba(250, 204, 21, 0.52);
+      z-index: 1;
+    }
+
+    .square.last-move::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-color: rgba(250, 204, 21, 0.3);
+      z-index: 1;
+    }
+
+    .square.in-check::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle, rgba(239, 68, 68, 0.8) 20%, rgba(239, 68, 68, 0.25) 75%);
+      z-index: 1;
+    }
+
+    .move-dot {
+      position: absolute;
+      width: 28%;
+      height: 28%;
+      border-radius: 50%;
+      background-color: rgba(0, 0, 0, 0.3);
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .capture-ring {
+      position: absolute;
+      width: 84%;
+      height: 84%;
+      border-radius: 50%;
+      border: 4.5px solid rgba(220, 38, 38, 0.65);
+      z-index: 5;
+      pointer-events: none;
+      animation: pulse-ring 1s infinite ease-in-out;
+    }
+
+    @keyframes pulse-ring {
+      0%, 100% { transform: scale(1); opacity: 0.75; }
+      50% { transform: scale(1.06); opacity: 1; }
+    }
+
+    /* Large & Bold Chess Pieces - Rotate in place 180deg in 2P mode */
+    .piece {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 3;
+      transform: rotate(0deg);
+      transition: transform 0.58s cubic-bezier(0.34, 1.25, 0.64, 1);
+      pointer-events: none;
+    }
+
+    .piece.rotated {
+      transform: rotate(180deg);
+    }
+
+    .piece svg {
+      width: 100%;
+      height: 100%;
+      transform: scale(1.1);
+      filter: drop-shadow(0 2.5px 2px rgba(0, 0, 0, 0.28));
+    }
+
+    /* Capture Bounce Micro-Animation */
+    .piece.bounce-attack {
+      animation: attack-pop 0.38s cubic-bezier(0.22, 1.4, 0.36, 1);
+    }
+
+    .piece.rotated.bounce-attack {
+      animation: attack-pop-rot 0.38s cubic-bezier(0.22, 1.4, 0.36, 1);
+    }
+
+    @keyframes attack-pop {
+      0% { transform: rotate(0deg) scale(1); }
+      45% { transform: rotate(0deg) scale(1.28); }
+      100% { transform: rotate(0deg) scale(1); }
+    }
+
+    @keyframes attack-pop-rot {
+      0% { transform: rotate(180deg) scale(1); }
+      45% { transform: rotate(180deg) scale(1.28); }
+      100% { transform: rotate(180deg) scale(1); }
+    }
+
+    /* Capture Impact Burst & Square Shake */
+    .square.capture-shake {
+      animation: sq-shake 0.32s ease;
+    }
+
+    @keyframes sq-shake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-2px, 2px); }
+      40% { transform: translate(2px, -2px); }
+      60% { transform: translate(-2px, -1px); }
+      80% { transform: translate(2px, 1px); }
+    }
+
+    .impact-burst {
+      position: absolute;
+      width: 85%;
+      height: 85%;
+      border-radius: 50%;
+      border: 4px solid #facc15;
+      pointer-events: none;
+      z-index: 6;
+      animation: burst-out 0.42s ease-out forwards;
+    }
+
+    @keyframes burst-out {
+      0% { transform: scale(0.35); opacity: 1; }
+      100% { transform: scale(1.35); opacity: 0; }
+    }
+
+    /* Roblox-Style Comic Speech Bubble */
+    .roblox-bubble {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      background: #ffffff;
+      color: #111111;
+      border: 2.5px solid #18181b;
+      border-radius: 14px;
+      padding: 5px 10px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      line-height: 1.15;
+      white-space: nowrap;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.22);
+      z-index: 35;
+      animation: bubble-pop 1.85s cubic-bezier(0.22, 1.25, 0.36, 1) forwards;
+    }
+
+    .roblox-bubble.victim {
+      background: #fef2f2;
+      border-color: #dc2626;
+      color: #991b1b;
+      font-size: 0.68rem;
+    }
+
+    .roblox-bubble::after {
+      content: '';
+      position: absolute;
+      bottom: -8px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 8px 6px 0 6px;
+      border-style: solid;
+      border-color: #18181b transparent transparent transparent;
+    }
+
+    .roblox-bubble.victim::after {
+      border-color: #dc2626 transparent transparent transparent;
+    }
+
+    .roblox-bubble::before {
+      content: '';
+      position: absolute;
+      bottom: -5px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 6px 4.5px 0 4.5px;
+      border-style: solid;
+      border-color: #ffffff transparent transparent transparent;
+      z-index: 1;
+    }
+
+    .roblox-bubble.victim::before {
+      border-color: #fef2f2 transparent transparent transparent;
+    }
+
+    .roblox-bubble.upside-down {
+      transform: translate(-50%, 10%) rotate(180deg);
+      animation: bubble-pop-rot 1.85s cubic-bezier(0.22, 1.25, 0.36, 1) forwards;
+    }
+
+    @keyframes bubble-pop {
+      0% { transform: translate(-50%, -85%) scale(0.4); opacity: 0; }
+      14% { transform: translate(-50%, -108%) scale(1.08); opacity: 1; }
+      24% { transform: translate(-50%, -102%) scale(1); opacity: 1; }
+      78% { transform: translate(-50%, -104%) scale(1); opacity: 1; }
+      100% { transform: translate(-50%, -120%) scale(0.88); opacity: 0; }
+    }
+
+    @keyframes bubble-pop-rot {
+      0% { transform: translate(-50%, 0%) rotate(180deg) scale(0.4); opacity: 0; }
+      14% { transform: translate(-50%, 12%) rotate(180deg) scale(1.08); opacity: 1; }
+      24% { transform: translate(-50%, 8%) rotate(180deg) scale(1); opacity: 1; }
+      78% { transform: translate(-50%, 10%) rotate(180deg) scale(1); opacity: 1; }
+      100% { transform: translate(-50%, 24%) rotate(180deg) scale(0.88); opacity: 0; }
+    }
+
+    /* Captured Pieces Trays */
+    .captured-tray {
+      width: 94%;
+      max-width: 436px;
+      min-height: 26px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1px;
+      padding: 2px 4px;
+      z-index: 12;
+    }
+
+    .captured-tray.top-tray { margin-bottom: 5px; }
+    .captured-tray.bottom-tray { margin-top: 5px; }
+
+    .captured-icon {
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .captured-icon svg {
+      width: 100%;
+      height: 100%;
+      filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.22));
+    }
+
+    /* Top HUD Controls */
+    .top-hud {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 28;
+      pointer-events: none;
+    }
+
+    .top-hud > * {
+      pointer-events: auto;
+    }
+
+    .mode-badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.3);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(255, 255, 255, 0.55);
+      color: #18181b;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pill-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.28);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(255, 255, 255, 0.5);
+      color: #18181b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.14s ease, background 0.2s ease;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+    }
+
+    .pill-btn:active {
+      transform: scale(0.9);
+    }
+
+    .pill-btn.active-green {
+      background: rgba(34, 197, 94, 0.45);
+      border-color: rgba(255, 255, 255, 0.9);
+    }
+
+    .pill-btn.active-chat {
+      background: rgba(250, 204, 21, 0.55);
+      border-color: rgba(255, 255, 255, 0.9);
+    }
+
+    /* Modals */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(18, 18, 20, 0.65);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 60;
+    }
+
+    .overlay.hidden {
+      display: none;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 344px;
+      background: #ffffff;
+      border-radius: 24px;
+      padding: 22px 20px;
+      box-shadow: 0 22px 52px rgba(0, 0, 0, 0.38);
+      text-align: center;
+      color: #18181b;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 14px;
+      font-weight: 800;
+      font-size: 0.95rem;
+      border: 2.5px solid #18181b;
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.97);
+    }
+
+    .btn-orange { background-color: #f29268; color: #111111; }
+    .btn-blue { background-color: #63b1d8; color: #111111; }
+
+    .diff-btn {
+      flex: 1;
+      padding: 9px 6px;
+      border-radius: 11px;
+      font-size: 0.82rem;
+      font-weight: 800;
+      border: 2px solid #d4d4d8;
+      background: #f4f4f5;
+      color: #3f3f46;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .diff-btn.active {
+      border-color: #18181b;
+      background: #f29268;
+      color: #111111;
+      box-shadow: 0 2px 0 #18181b;
+      transform: translateY(-1px);
+    }
+
+    .promo-btn {
+      width: 62px;
+      height: 62px;
+      border-radius: 14px;
+      border: 2.5px solid #18181b;
+      background: #f4f4f5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .promo-btn:active {
+      transform: scale(0.92);
+    }
+  </style>
+</head>
+<body>
+  <div id="app-container">
+    <!-- Top HUD Bar -->
+    <div class="top-hud">
+      <button id="mode-badge" class="mode-badge" title="Ganti Mode / Pengaturan">Lawan Bot • Sedang</button>
+      <div class="hud-actions">
+        <button id="btn-chat" class="pill-btn active-chat" title="Bubble Chat ON/OFF" aria-label="Toggle Bubble Chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+        </button>
+        <button id="btn-hints" class="pill-btn active-green" title="Panah Bijak & Bahaya" aria-label="Toggle Hints">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 8l4 4-4 4"></path>
+            <path d="M8 12h8"></path>
+          </svg>
+        </button>
+        <button id="btn-undo" class="pill-btn" title="Undo" aria-label="Undo">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14L4 9l5-5"></path>
+            <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+          </svg>
+        </button>
+        <button id="btn-reset" class="pill-btn" title="Ulang" aria-label="Reset">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path>
+            <path d="M21 3v5h-5"></path>
+          </svg>
+        </button>
+        <button id="btn-menu" class="pill-btn" title="Menu" aria-label="Menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Top Turn Indicator Arc (Player 2 / Bot) -->
+    <div id="arc-top" class="turn-arc turn-arc-top">
+      <span class="turn-arc-text">Your turn</span>
+    </div>
+
+    <!-- Top Captured Pieces -->
+    <div id="captured-top" class="captured-tray top-tray"></div>
+
+    <!-- Stationary 8x8 Chessboard -->
+    <div id="board-wrapper">
+      <div id="chessboard"></div>
+      <svg id="hint-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <defs>
+          <marker id="arrow-good" markerWidth="3.2" markerHeight="3.2" refX="2.2" refY="1.6" orient="auto">
+            <polygon points="0 0, 3.2 1.6, 0 3.2" fill="rgba(22, 163, 74, 0.9)" />
+          </marker>
+          <marker id="arrow-danger" markerWidth="3.2" markerHeight="3.2" refX="2.2" refY="1.6" orient="auto">
+            <polygon points="0 0, 3.2 1.6, 0 3.2" fill="rgba(220, 38, 38, 0.9)" />
+          </marker>
+        </defs>
+        <g id="hint-arrows-layer"></g>
+      </svg>
+      <div id="bubble-layer"></div>
+    </div>
+
+    <!-- Bottom Captured Pieces -->
+    <div id="captured-bottom" class="captured-tray bottom-tray"></div>
+
+    <!-- Bottom Turn Indicator Arc (Player 1) -->
+    <div id="arc-bottom" class="turn-arc turn-arc-bottom active">
+      <span class="turn-arc-text">Your turn</span>
+    </div>
+
+    <!-- Start / Menu Overlay -->
+    <div id="menu-overlay" class="overlay">
+      <div class="card">
+        <div class="flex items-center justify-center gap-2 mb-1">
+          <span class="inline-block w-4 h-4 rounded-full bg-[#f29268] border-2 border-[#18181b]"></span>
+          <h1 class="text-2xl font-black tracking-tight">Catur Tabletop</h1>
+          <span class="inline-block w-4 h-4 rounded-full bg-[#63b1d8] border-2 border-[#18181b]"></span>
+        </div>
+        <p class="text-xs font-semibold text-zinc-500 mb-4">Minimalis • Offline • Bot AI • Bubble Chat</p>
+
+        <!-- Difficulty Selector -->
+        <div class="mb-4 text-left">
+          <label class="block text-xs font-extrabold text-zinc-600 uppercase mb-2">Tingkat Kesulitan Bot</label>
+          <div class="flex gap-2" id="diff-group">
+            <button type="button" class="diff-btn" data-diff="easy">Mudah</button>
+            <button type="button" class="diff-btn active" data-diff="medium">Sedang</button>
+            <button type="button" class="diff-btn" data-diff="hard">Sulit</button>
+          </div>
+        </div>
+
+        <!-- Toggles -->
+        <div class="flex flex-col gap-2 mb-4">
+          <label class="flex items-center justify-between bg-zinc-100 border border-zinc-200 rounded-xl px-3 py-2 cursor-pointer text-left">
+            <div>
+              <div class="text-xs font-extrabold text-zinc-800">Panah Bijak & Bahaya</div>
+              <div class="text-[11px] text-zinc-500">Khusus mode Lawan Bot</div>
+            </div>
+            <input id="toggle-hints-menu" type="checkbox" checked class="w-5 h-5 accent-green-600 cursor-pointer" />
+          </label>
+
+          <label class="flex items-center justify-between bg-zinc-100 border border-zinc-200 rounded-xl px-3 py-2 cursor-pointer text-left">
+            <div>
+              <div class="text-xs font-extrabold text-zinc-800">Bubble Chat Interaktif</div>
+              <div class="text-[11px] text-zinc-500">Popchat ala Roblox saat makan bidak</div>
+            </div>
+            <input id="toggle-chat-menu" type="checkbox" checked class="w-5 h-5 accent-amber-500 cursor-pointer" />
+          </label>
+
+          <label class="flex items-center justify-between bg-zinc-100 border border-zinc-200 rounded-xl px-3 py-2 cursor-pointer text-left">
+            <div>
+              <div class="text-xs font-extrabold text-zinc-800">Efek Suara</div>
+              <div class="text-[11px] text-zinc-500">Suara langkah & makan bidak</div>
+            </div>
+            <input id="toggle-sound-menu" type="checkbox" checked class="w-5 h-5 accent-sky-600 cursor-pointer" />
+          </label>
+        </div>
+
+        <div class="flex flex-col gap-2.5">
+          <button type="button" id="start-bot" class="btn-primary btn-orange">Lawan Bot (AI)</button>
+          <button type="button" id="start-pvp" class="btn-primary btn-blue">2 Pemain (Offline)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pawn Promotion Modal -->
+    <div id="promo-overlay" class="overlay hidden">
+      <div class="card">
+        <h2 class="text-lg font-extrabold mb-3">Promosi Pion</h2>
+        <div id="promo-choices" class="flex items-center justify-center gap-3"></div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-overlay" class="overlay hidden">
+      <div class="card">
+        <h2 id="gameover-title" class="text-2xl font-black mb-1">Skakmat!</h2>
+        <p id="gameover-desc" class="text-sm font-bold text-zinc-600 mb-5">Pemain Oranye Menang</p>
+        <div class="flex flex-col gap-2.5">
+          <button type="button" id="btn-play-again" class="btn-primary btn-orange">Main Lagi</button>
+          <button type="button" id="btn-back-menu" class="btn-primary bg-white text-zinc-800">Menu Utama</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // Minimalist Tabletop Chess Engine & Interactive UI
+    // - 'w' = Bottom Player (Peach-Orange #f29268)
+    // - 'b' = Top Player / Bot (Sky-Blue #63b1d8)
+    // =========================================================
+
+    const COLORS = { w: '#f29268', b: '#63b1d8' };
+    const DIFF_LABELS = { easy: 'Mudah', medium: 'Sedang', hard: 'Sulit' };
+
+    const ATTACK_QUOTES = [
+      'Hayo kau!',
+      'Kena lu!',
+      'Makan nih!',
+      'GG ez!',
+      'Cabut dulu bang!',
+      'Oops, kepencet!',
+      'Sini kamu!',
+      'Mampus!',
+      'Ambil nih!',
+      'Gas terus!'
+    ];
+
+    const VICTIM_QUOTES = [
+      'Ampun bang!',
+      'Waduh!',
+      'Kok aku sih?!',
+      'Curang!',
+      'Gawat!',
+      'Lariii!',
+      'Tolongg!',
+      'Eh jangan!'
+    ];
+
+    let gameMode = 'bot';          // 'bot' | 'pvp'
+    let botDifficulty = 'medium';  // 'easy' | 'medium' | 'hard'
+    let soundEnabled = true;
+    let showHints = true;
+    let bubbleChatEnabled = true;
+
+    let board = [];
+    let turn = 'w';
+    let castling = { wK: true, wQ: true, bK: true, bQ: true };
+    let enPassant = null;
+    let selected = null;
+    let legalMovesForSelected = [];
+    let lastMove = null;
+    let history = [];
+    let gameOver = false;
+    let botThinking = false;
+    let pendingPromotion = null;
+    let lastAttackBounce = null; // { r, c }
+
+    // Web Audio API Sound Effects
+    let audioCtx = null;
+    function initAudio() {
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+      } catch (e) {}
+    }
+
+    function playSound(type) {
+      if (!soundEnabled) return;
+      try {
+        initAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'move') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.exponentialRampToValueAtTime(95, now + 0.08);
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+          osc.start(now);
+          osc.stop(now + 0.09);
+        } else if (type === 'capture') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(175, now);
+          osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+          gain.gain.setValueAtTime(0.45, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        } else if (type === 'check') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.setValueAtTime(660, now + 0.08);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+          osc.start(now);
+          osc.stop(now + 0.25);
+        } else if (type === 'gameover') {
+          [440, 554, 659, 880].forEach((freq, i) => {
+            const o = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            o.connect(g);
+            g.connect(audioCtx.destination);
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(freq, now + i * 0.11);
+            g.gain.setValueAtTime(0.2, now + i * 0.11);
+            g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.11 + 0.3);
+            o.start(now + i * 0.11);
+            o.stop(now + i * 0.11 + 0.32);
+          });
+        }
+      } catch (e) {}
+    }
+
+    // Bold Geometric Inline SVG Pieces
+    function getPieceSVG(type, color) {
+      const fill = COLORS[color];
+      const stroke = '#111111';
+      const svgs = {
+        p: `<svg viewBox="0 0 100 100">
+              <path d="M22 86 L78 86 L74 74 C67 70 61 60 60 48 C68 44 71 35 66 28 C61 21 56 19 50 19 C44 19 39 21 34 28 C29 35 32 44 40 48 C39 60 33 70 26 74 Z"
+                    fill="${stroke}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/>
+              <circle cx="50" cy="34" r="10.5" fill="${fill}"/>
+              <path d="M36 74 C40 66 44 58 45 50 L55 50 C56 58 60 66 64 74 Z" fill="${fill}"/>
+            </svg>`,
+        r: `<svg viewBox="0 0 100 100">
+              <path d="M18 86 L82 86 L78 72 L70 68 L70 36 L80 28 L80 14 L64 14 L64 24 L56 24 L56 14 L44 14 L44 24 L36 24 L36 14 L20 14 L20 28 L30 36 L30 68 L22 72 Z"
+                    fill="${stroke}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/>
+              <rect x="37" y="37" width="26" height="30" rx="2" fill="${fill}"/>
+              <rect x="28" y="74" width="44" height="6" rx="2" fill="${fill}"/>
+            </svg>`,
+        n: `<svg viewBox="0 0 100 100">
+              <path d="M20 86 L80 86 L76 72 L68 68 C73 54 74 36 62 22 C54 14 44 12 36 16 L36 26 L20 40 L26 52 L42 46 L40 58 L24 72 Z"
+                    fill="${stroke}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/>
+              <path d="M38 69 L56 58 C62 48 63 34 54 25 L43 22 L42 32 L30 42 L33 46 L48 39 L47 55 Z" fill="${fill}"/>
+              <circle cx="43" cy="29" r="3.5" fill="${stroke}"/>
+            </svg>`,
+        b: `<svg viewBox="0 0 100 100">
+              <path d="M20 86 L80 86 L75 72 L62 66 C70 54 69 36 56 22 C59 18 56 11 50 11 C44 11 41 18 44 22 C31 36 30 54 38 66 L25 72 Z"
+                    fill="${stroke}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/>
+              <path d="M50 28 C58 38 59 52 50 64 C41 52 42 38 50 28 Z" fill="${fill}"/>
+              <line x1="42" y1="45" x2="58" y2="45" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/>
+              <line x1="50" y1="36" x2="50" y2="54" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/>
+            </svg>`,
+        q: `<svg viewBox="0 0 100 100">
+              <path d="M18 86 L82 86 L76 70 L86 28 L66 44 L50 16 L34 44 L14 28 L24 70 Z"
+                    fill="${stroke}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/>
+              <circle cx="15" cy="25" r="5" fill="${stroke}"/>
+              <circle cx="50" cy="14" r="5.5" fill="${stroke}"/>
+              <circle cx="85" cy="25" r="5" fill="${stroke}"/>
+              <path d="M31 66 L25 40 L37 52 L50 29 L63 52 L75 40 L69 66 Z" fill="${fill}"/>
+              <rect x="28" y="72" width="44" height="7" rx="2" fill="${fill}"/>
+            </svg>`,
+        k: `<svg viewBox="0 0 100 100">
+              <path d="M20 86 L80 86 L75 70 C85 56 84 36 66 32 C60 31 54 33 50 37 C46 33 40 31 34 32 C16 36 15 56 25 70 Z"
+                    fill="${stroke}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/>
+              <path d="M44 10 L56 10 L56 18 L66 18 L66 28 L56 28 L56 36 L44 36 L44 28 L34 28 L34 18 L44 18 Z"
+                    fill="${stroke}"/>
+              <rect x="47" y="13" width="6" height="19" fill="${fill}"/>
+              <rect x="38" y="20" width="24" height="6" fill="${fill}"/>
+              <path d="M32 66 C25 56 26 42 38 40 C44 39 48 43 50 47 C52 43 56 39 62 40 C74 42 75 56 68 66 Z" fill="${fill}"/>
+              <rect x="29" y="72" width="42" height="7" rx="2" fill="${fill}"/>
+            </svg>`
+      };
+      return svgs[type] || '';
+    }
+
+    // Roblox-style Bubble Chat Spawner
+    function pickRandom(arr) {
+      return arr[Math.floor(Math.random() * arr.length)];
+    }
+
+    function spawnBubble(r, c, text, opts = {}) {
+      if (!bubbleChatEnabled) return;
+      const layer = document.getElementById('bubble-layer');
+      if (!layer) return;
+
+      const bubble = document.createElement('div');
+      const isRotated = gameMode === 'pvp' && turn === 'b';
+      bubble.className = `roblox-bubble ${opts.victim ? 'victim' : ''} ${isRotated ? 'upside-down' : ''}`;
+      bubble.textContent = text;
+
+      // Clamp horizontally so bubble never clips off-screen
+      const leftPct = Math.min(86, Math.max(14, (c + 0.5) * 12.5));
+      const topPct = isRotated ? (r + 0.92) * 12.5 : (r + 0.1) * 12.5;
+      bubble.style.left = `${leftPct}%`;
+      bubble.style.top = `${topPct}%`;
+
+      layer.appendChild(bubble);
+      setTimeout(() => {
+        bubble.remove();
+      }, 1900);
+    }
+
+    function triggerCaptureFX(r, c) {
+      const boardEl = document.getElementById('chessboard');
+      const sq = boardEl.querySelector(`.square[data-r="${r}"][data-c="${c}"]`);
+      if (!sq) return;
+
+      sq.classList.remove('capture-shake');
+      void sq.offsetWidth;
+      sq.classList.add('capture-shake');
+
+      const burst = document.createElement('div');
+      burst.className = 'impact-burst';
+      sq.appendChild(burst);
+      setTimeout(() => {
+        burst.remove();
+        sq.classList.remove('capture-shake');
+      }, 450);
+    }
+
+    // Reset & Setup
+    function resetGame() {
+      board = [
+        [{t:'r',c:'b'},{t:'n',c:'b'},{t:'b',c:'b'},{t:'q',c:'b'},{t:'k',c:'b'},{t:'b',c:'b'},{t:'n',c:'b'},{t:'r',c:'b'}],
+        [{t:'p',c:'b'},{t:'p',c:'b'},{t:'p',c:'b'},{t:'p',c:'b'},{t:'p',c:'b'},{t:'p',c:'b'},{t:'p',c:'b'},{t:'p',c:'b'}],
+        [null,null,null,null,null,null,null,null],
+        [null,null,null,null,null,null,null,null],
+        [null,null,null,null,null,null,null,null],
+        [null,null,null,null,null,null,null,null],
+        [{t:'p',c:'w'},{t:'p',c:'w'},{t:'p',c:'w'},{t:'p',c:'w'},{t:'p',c:'w'},{t:'p',c:'w'},{t:'p',c:'w'},{t:'p',c:'w'}],
+        [{t:'r',c:'w'},{t:'n',c:'w'},{t:'b',c:'w'},{t:'q',c:'w'},{t:'k',c:'w'},{t:'b',c:'w'},{t:'n',c:'w'},{t:'r',c:'w'}]
+      ];
+      turn = 'w';
+      castling = { wK: true, wQ: true, bK: true, bQ: true };
+      enPassant = null;
+      selected = null;
+      legalMovesForSelected = [];
+      lastMove = null;
+      history = [];
+      gameOver = false;
+      botThinking = false;
+      pendingPromotion = null;
+      lastAttackBounce = null;
+
+      const bubbleLayer = document.getElementById('bubble-layer');
+      if (bubbleLayer) bubbleLayer.innerHTML = '';
+
+      document.getElementById('gameover-overlay').classList.add('hidden');
+      document.getElementById('promo-overlay').classList.add('hidden');
+      updateUI();
+    }
+
+    function cloneState() {
+      return {
+        board: board.map(row => row.map(cell => cell ? { ...cell } : null)),
+        turn,
+        castling: { ...castling },
+        enPassant: enPassant ? { ...enPassant } : null,
+        lastMove: lastMove ? { from: { ...lastMove.from }, to: { ...lastMove.to } } : null
+      };
+    }
+
+    function inBounds(r, c) {
+      return r >= 0 && r < 8 && c >= 0 && c < 8;
+    }
+
+    function findKing(b, color) {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (b[r][c] && b[r][c].t === 'k' && b[r][c].c === color) return { r, c };
+        }
+      }
+      return null;
+    }
+
+    function isSquareAttacked(b, r, c, byColor) {
+      const pawnDir = byColor === 'w' ? 1 : -1;
+      for (const dc of [-1, 1]) {
+        const pr = r + pawnDir, pc = c + dc;
+        if (inBounds(pr, pc) && b[pr][pc] && b[pr][pc].c === byColor && b[pr][pc].t === 'p') return true;
+      }
+      const kMoves = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+      for (const [dr, dc] of kMoves) {
+        const nr = r + dr, nc = c + dc;
+        if (inBounds(nr, nc) && b[nr][nc] && b[nr][nc].c === byColor && b[nr][nc].t === 'n') return true;
+      }
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (!dr && !dc) continue;
+          const kr = r + dr, kc = c + dc;
+          if (inBounds(kr, kc) && b[kr][kc] && b[kr][kc].c === byColor && b[kr][kc].t === 'k') return true;
+        }
+      }
+      const ortho = [[-1,0],[1,0],[0,-1],[0,1]];
+      for (const [dr, dc] of ortho) {
+        let nr = r + dr, nc = c + dc;
+        while (inBounds(nr, nc)) {
+          if (b[nr][nc]) {
+            if (b[nr][nc].c === byColor && (b[nr][nc].t === 'r' || b[nr][nc].t === 'q')) return true;
+            break;
+          }
+          nr += dr; nc += dc;
+        }
+      }
+      const diag = [[-1,-1],[-1,1],[1,-1],[1,1]];
+      for (const [dr, dc] of diag) {
+        let nr = r + dr, nc = c + dc;
+        while (inBounds(nr, nc)) {
+          if (b[nr][nc]) {
+            if (b[nr][nc].c === byColor && (b[nr][nc].t === 'b' || b[nr][nc].t === 'q')) return true;
+            break;
+          }
+          nr += dr; nc += dc;
+        }
+      }
+      return false;
+    }
+
+    function isInCheck(b, color) {
+      const k = findKing(b, color);
+      if (!k) return false;
+      return isSquareAttacked(b, k.r, k.c, color === 'w' ? 'b' : 'w');
+    }
+
+    function getPseudoMoves(b, r, c, castlingRights, ep) {
+      const p = b[r][c];
+      if (!p) return [];
+      const moves = [];
+      const opp = p.c === 'w' ? 'b' : 'w';
+
+      if (p.t === 'p') {
+        const dir = p.c === 'w' ? -1 : 1;
+        const startRow = p.c === 'w' ? 6 : 1;
+        const promoRow = p.c === 'w' ? 0 : 7;
+
+        if (inBounds(r + dir, c) && !b[r + dir][c]) {
+          moves.push({ from:{r,c}, to:{r:r+dir,c}, promo: r+dir === promoRow });
+          if (r === startRow && !b[r + 2 * dir][c]) {
+            moves.push({ from:{r,c}, to:{r:r+2*dir,c}, doublePush: true });
+          }
+        }
+        for (const dc of [-1, 1]) {
+          const nr = r + dir, nc = c + dc;
+          if (!inBounds(nr, nc)) continue;
+          if (b[nr][nc] && b[nr][nc].c === opp) {
+            moves.push({ from:{r,c}, to:{r:nr,c:nc}, capture: true, promo: nr === promoRow });
+          } else if (ep && ep.r === nr && ep.c === nc) {
+            moves.push({ from:{r,c}, to:{r:nr,c:nc}, capture: true, enPassant: true });
+          }
+        }
+      } else if (p.t === 'n') {
+        for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+          const nr = r + dr, nc = c + dc;
+          if (inBounds(nr, nc) && (!b[nr][nc] || b[nr][nc].c === opp)) {
+            moves.push({ from:{r,c}, to:{r:nr,c:nc}, capture: !!b[nr][nc] });
+          }
+        }
+      } else if (p.t === 'b' || p.t === 'r' || p.t === 'q') {
+        const dirs = [];
+        if (p.t === 'b' || p.t === 'q') dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+        if (p.t === 'r' || p.t === 'q') dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+        for (const [dr, dc] of dirs) {
+          let nr = r + dr, nc = c + dc;
+          while (inBounds(nr, nc)) {
+            if (!b[nr][nc]) {
+              moves.push({ from:{r,c}, to:{r:nr,c:nc} });
+            } else {
+              if (b[nr][nc].c === opp) moves.push({ from:{r,c}, to:{r:nr,c:nc}, capture: true });
+              break;
+            }
+            nr += dr; nc += dc;
+          }
+        }
+      } else if (p.t === 'k') {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (!dr && !dc) continue;
+            const nr = r + dr, nc = c + dc;
+            if (inBounds(nr, nc) && (!b[nr][nc] || b[nr][nc].c === opp)) {
+              moves.push({ from:{r,c}, to:{r:nr,c:nc}, capture: !!b[nr][nc] });
+            }
+          }
+        }
+        if (!isInCheck(b, p.c)) {
+          if (p.c === 'w' && r === 7 && c === 4) {
+            if (castlingRights.wK && !b[7][5] && !b[7][6] && !isSquareAttacked(b,7,5,'b') && !isSquareAttacked(b,7,6,'b')) {
+              moves.push({ from:{r,c}, to:{r:7,c:6}, castle:'wK' });
+            }
+            if (castlingRights.wQ && !b[7][3] && !b[7][2] && !b[7][1] && !isSquareAttacked(b,7,3,'b') && !isSquareAttacked(b,7,2,'b')) {
+              moves.push({ from:{r,c}, to:{r:7,c:2}, castle:'wQ' });
+            }
+          } else if (p.c === 'b' && r === 0 && c === 4) {
+            if (castlingRights.bK && !b[0][5] && !b[0][6] && !isSquareAttacked(b,0,5,'w') && !isSquareAttacked(b,0,6,'w')) {
+              moves.push({ from:{r,c}, to:{r:0,c:6}, castle:'bK' });
+            }
+            if (castlingRights.bQ && !b[0][3] && !b[0][2] && !b[0][1] && !isSquareAttacked(b,0,3,'w') && !isSquareAttacked(b,0,2,'w')) {
+              moves.push({ from:{r,c}, to:{r:0,c:2}, castle:'bQ' });
+            }
+          }
+        }
+      }
+      return moves;
+    }
+
+    function applyMoveToState(state, move, promoPiece = 'q') {
+      const nb = state.board.map(row => row.map(cell => cell ? { ...cell } : null));
+      const nc = { ...state.castling };
+      const p = nb[move.from.r][move.from.c];
+      nb[move.from.r][move.from.c] = null;
+
+      if (move.enPassant) {
+        const capRow = p.c === 'w' ? move.to.r + 1 : move.to.r - 1;
+        nb[capRow][move.to.c] = null;
+      }
+
+      if (move.castle) {
+        if (move.castle === 'wK') { nb[7][5] = nb[7][7]; nb[7][7] = null; }
+        if (move.castle === 'wQ') { nb[7][3] = nb[7][0]; nb[7][0] = null; }
+        if (move.castle === 'bK') { nb[0][5] = nb[0][7]; nb[0][7] = null; }
+        if (move.castle === 'bQ') { nb[0][3] = nb[0][0]; nb[0][0] = null; }
+      }
+
+      nb[move.to.r][move.to.c] = move.promo ? { t: promoPiece, c: p.c } : p;
+
+      if (p.t === 'k') {
+        if (p.c === 'w') { nc.wK = false; nc.wQ = false; }
+        else { nc.bK = false; nc.bQ = false; }
+      }
+      if ((move.from.r === 7 && move.from.c === 7) || (move.to.r === 7 && move.to.c === 7)) nc.wK = false;
+      if ((move.from.r === 7 && move.from.c === 0) || (move.to.r === 7 && move.to.c === 0)) nc.wQ = false;
+      if ((move.from.r === 0 && move.from.c === 7) || (move.to.r === 0 && move.to.c === 7)) nc.bK = false;
+      if ((move.from.r === 0 && move.from.c === 0) || (move.to.r === 0 && move.to.c === 0)) nc.bQ = false;
+
+      let newEp = null;
+      if (move.doublePush) {
+        newEp = { r: (move.from.r + move.to.r) / 2, c: move.from.c };
+      }
+
+      return {
+        board: nb,
+        turn: state.turn === 'w' ? 'b' : 'w',
+        castling: nc,
+        enPassant: newEp
+      };
+    }
+
+    function getLegalMoves(b, color, castlingRights, ep) {
+      const legal = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (b[r][c] && b[r][c].c === color) {
+            const pseudo = getPseudoMoves(b, r, c, castlingRights, ep);
+            for (const m of pseudo) {
+              const next = applyMoveToState({ board: b, turn: color, castling: castlingRights, enPassant: ep }, m, 'q');
+              if (!isInCheck(next.board, color)) legal.push(m);
+            }
+          }
+        }
+      }
+      return legal;
+    }
+
+    function executeMove(move, promoPiece = 'q') {
+      history.push(cloneState());
+      const wasCapture = !!board[move.to.r][move.to.c] || move.enPassant;
+      const next = applyMoveToState({ board, turn, castling, enPassant }, move, promoPiece);
+      board = next.board;
+      castling = next.castling;
+      enPassant = next.enPassant;
+      turn = next.turn;
+      lastMove = { from: { ...move.from }, to: { ...move.to } };
+      lastAttackBounce = wasCapture ? { r: move.to.r, c: move.to.c } : null;
+      selected = null;
+      legalMovesForSelected = [];
+
+      const inCheck = isInCheck(board, turn);
+      const nextLegal = getLegalMoves(board, turn, castling, enPassant);
+
+      updateUI();
+
+      if (wasCapture) {
+        triggerCaptureFX(move.to.r, move.to.c);
+        spawnBubble(move.to.r, move.to.c, pickRandom(ATTACK_QUOTES));
+      } else if (inCheck) {
+        const kPos = findKing(board, turn);
+        if (kPos) spawnBubble(kPos.r, kPos.c, 'Skak! Waduuh!', { victim: true });
+      }
+
+      if (nextLegal.length === 0) {
+        gameOver = true;
+        playSound('gameover');
+        setTimeout(() => showGameOver(inCheck), 400);
+        return;
+      }
+
+      if (inCheck) playSound('check');
+      else if (wasCapture) playSound('capture');
+      else playSound('move');
+
+      if (gameMode === 'bot' && turn === 'b' && !gameOver) {
+        botThinking = true;
+        const delay = botDifficulty === 'hard' ? 680 : 520;
+        setTimeout(runBotMove, delay);
+      }
+    }
+
+    function showGameOver(isCheckmate) {
+      const title = document.getElementById('gameover-title');
+      const desc = document.getElementById('gameover-desc');
+      if (isCheckmate) {
+        const winner = turn === 'w' ? (gameMode === 'bot' ? 'Bot (Biru)' : 'Pemain Biru') : 'Pemain Oranye';
+        title.textContent = 'Skakmat!';
+        desc.textContent = `${winner} Menang`;
+      } else {
+        title.textContent = 'Seri (Stalemate)!';
+        desc.textContent = 'Tidak ada langkah legal tersisa.';
+      }
+      document.getElementById('gameover-overlay').classList.remove('hidden');
+    }
+
+    // Update HUD & Render Board
+    function updateUI() {
+      const container = document.getElementById('app-container');
+      const arcTop = document.getElementById('arc-top');
+      const arcBottom = document.getElementById('arc-bottom');
+      const badge = document.getElementById('mode-badge');
+      const hintBtn = document.getElementById('btn-hints');
+      const chatBtn = document.getElementById('btn-chat');
+
+      badge.textContent = gameMode === 'bot' ? `Lawan Bot • ${DIFF_LABELS[botDifficulty]}` : '2 Pemain Offline';
+      hintBtn.classList.toggle('hidden', gameMode !== 'bot');
+      hintBtn.classList.toggle('active-green', showHints && gameMode === 'bot');
+      chatBtn.classList.toggle('active-chat', bubbleChatEnabled);
+
+      if (turn === 'w') {
+        container.classList.remove('turn-blue');
+        arcBottom.classList.add('active');
+        arcTop.classList.remove('active');
+      } else {
+        container.classList.add('turn-blue');
+        arcTop.classList.add('active');
+        arcBottom.classList.remove('active');
+      }
+
+      // Captured Pieces Trays
+      const startCounts = { p: 8, r: 2, n: 2, b: 2, q: 1 };
+      const curW = { p: 0, r: 0, n: 0, b: 0, q: 0 };
+      const curB = { p: 0, r: 0, n: 0, b: 0, q: 0 };
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = board[r][c];
+          if (!p || p.t === 'k') continue;
+          if (p.c === 'w') curW[p.t]++;
+          else curB[p.t]++;
+        }
+      }
+      const order = ['q', 'r', 'b', 'n', 'p'];
+      const capTopEl = document.getElementById('captured-top');
+      const capBottomEl = document.getElementById('captured-bottom');
+      capTopEl.innerHTML = '';
+      capBottomEl.innerHTML = '';
+
+      order.forEach(t => {
+        for (let i = 0; i < Math.max(0, startCounts[t] - curB[t]); i++) {
+          const icon = document.createElement('span');
+          icon.className = 'captured-icon';
+          icon.innerHTML = getPieceSVG(t, 'b');
+          capTopEl.appendChild(icon);
+        }
+        for (let i = 0; i < Math.max(0, startCounts[t] - curW[t]); i++) {
+          const icon = document.createElement('span');
+          icon.className = 'captured-icon';
+          icon.innerHTML = getPieceSVG(t, 'w');
+          capBottomEl.appendChild(icon);
+        }
+      });
+
+      const boardEl = document.getElementById('chessboard');
+      if (boardEl.children.length !== 64) {
+        boardEl.innerHTML = '';
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const sq = document.createElement('div');
+            sq.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
+            sq.dataset.r = r;
+            sq.dataset.c = c;
+            sq.addEventListener('click', () => onSquareTap(r, c));
+            boardEl.appendChild(sq);
+          }
+        }
+      }
+
+      const kingInCheck = isInCheck(board, turn) ? findKing(board, turn) : null;
+      const shouldRotateAllPieces = (gameMode === 'pvp' && turn === 'b');
+
+      boardEl.querySelectorAll('.square').forEach(sq => {
+        const r = Number(sq.dataset.r);
+        const c = Number(sq.dataset.c);
+
+        sq.classList.toggle('selected', !!(selected && selected.r === r && selected.c === c));
+        sq.classList.toggle('last-move', !!(lastMove && ((lastMove.from.r === r && lastMove.from.c === c) || (lastMove.to.r === r && lastMove.to.c === c))));
+        sq.classList.toggle('in-check', !!(kingInCheck && kingInCheck.r === r && kingInCheck.c === c));
+
+        const oldInd = sq.querySelector('.move-dot, .capture-ring');
+        if (oldInd) oldInd.remove();
+        const legalTarget = legalMovesForSelected.find(m => m.to.r === r && m.to.c === c);
+        if (legalTarget) {
+          const ind = document.createElement('div');
+          ind.className = legalTarget.capture ? 'capture-ring' : 'move-dot';
+          sq.appendChild(ind);
+        }
+
+        const piece = board[r][c];
+        let pEl = sq.querySelector('.piece');
+        const pieceKey = piece ? `${piece.c}-${piece.t}` : '';
+
+        if (!piece) {
+          if (pEl) pEl.remove();
+        } else {
+          if (!pEl || pEl.dataset.key !== pieceKey) {
+            if (pEl) pEl.remove();
+            pEl = document.createElement('div');
+            pEl.className = 'piece';
+            pEl.dataset.key = pieceKey;
+            pEl.innerHTML = getPieceSVG(piece.t, piece.c);
+            sq.appendChild(pEl);
+            requestAnimationFrame(() => {
+              pEl.classList.toggle('rotated', shouldRotateAllPieces);
+              if (lastAttackBounce && lastAttackBounce.r === r && lastAttackBounce.c === c) {
+                pEl.classList.add('bounce-attack');
+                lastAttackBounce = null;
+                setTimeout(() => pEl.classList.remove('bounce-attack'), 420);
+              }
+            });
+          } else {
+            pEl.classList.toggle('rotated', shouldRotateAllPieces);
+          }
+        }
+      });
+
+      renderHintArrows();
+    }
+
+    function drawArrow(layer, from, to, color, markerId) {
+      const x1 = (from.c + 0.5) * 12.5;
+      const y1 = (from.r + 0.5) * 12.5;
+      const x2 = (to.c + 0.5) * 12.5;
+      const y2 = (to.r + 0.5) * 12.5;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) return;
+      const shorten = 3.2;
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', x1);
+      line.setAttribute('y1', y1);
+      line.setAttribute('x2', x2 - (dx / len) * shorten);
+      line.setAttribute('y2', y2 - (dy / len) * shorten);
+      line.setAttribute('stroke', color);
+      line.setAttribute('stroke-width', '2.2');
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('marker-end', `url(#${markerId})`);
+      layer.appendChild(line);
+    }
+
+    function renderHintArrows() {
+      const layer = document.getElementById('hint-arrows-layer');
+      if (!layer) return;
+      layer.innerHTML = '';
+
+      if (!showHints || gameMode !== 'bot' || turn !== 'w' || gameOver || botThinking) return;
+
+      // Red Danger Arrow (opponent's highest-value capture threat)
+      const botMoves = getLegalMoves(board, 'b', castling, enPassant);
+      let dangerMove = null;
+      let highestThreat = 0;
+      for (const m of botMoves) {
+        const target = board[m.to.r][m.to.c];
+        if (target && target.c === 'w') {
+          const val = PIECE_VAL[target.t] || 0;
+          if (val > highestThreat) {
+            highestThreat = val;
+            dangerMove = m;
+          }
+        }
+      }
+      if (dangerMove && highestThreat >= 100) {
+        drawArrow(layer, dangerMove.from, dangerMove.to, 'rgba(220, 38, 38, 0.8)', 'arrow-danger');
+      }
+
+      // Green Best Move Arrow (Langkah Bijak)
+      const playerMoves = getLegalMoves(board, 'w', castling, enPassant);
+      if (playerMoves.length > 0) {
+        let bestScore = Infinity;
+        let bestMove = null;
+        for (const m of playerMoves) {
+          const next = applyMoveToState({ board, turn: 'w', castling, enPassant }, m, 'q');
+          const score = minimax(next, 1, -Infinity, Infinity, true);
+          if (score < bestScore) {
+            bestScore = score;
+            bestMove = m;
+          }
+        }
+        if (bestMove) {
+          drawArrow(layer, bestMove.from, bestMove.to, 'rgba(22, 163, 74, 0.85)', 'arrow-good');
+        }
+      }
+    }
+
+    function onSquareTap(r, c) {
+      if (gameOver || botThinking || pendingPromotion) return;
+      if (gameMode === 'bot' && turn === 'b') return;
+
+      const clickedPiece = board[r][c];
+
+      if (selected) {
+        const move = legalMovesForSelected.find(m => m.to.r === r && m.to.c === c);
+        if (move) {
+          if (move.promo) {
+            showPromotionModal(move);
+            return;
+          }
+          executeMove(move);
+          return;
+        }
+      }
+
+      if (clickedPiece && clickedPiece.c === turn) {
+        if (selected && selected.r === r && selected.c === c) {
+          selected = null;
+          legalMovesForSelected = [];
+        } else {
+          selected = { r, c };
+          const allLegal = getLegalMoves(board, turn, castling, enPassant);
+          legalMovesForSelected = allLegal.filter(m => m.from.r === r && m.from.c === c);
+
+          // Fun victim reaction bubble if selected piece can capture an enemy piece
+          const captureTargets = legalMovesForSelected.filter(m => m.capture);
+          if (captureTargets.length > 0 && bubbleChatEnabled) {
+            const firstTarget = captureTargets[0].to;
+            spawnBubble(firstTarget.r, firstTarget.c, pickRandom(VICTIM_QUOTES), { victim: true });
+          }
+        }
+        updateUI();
+      } else {
+        selected = null;
+        legalMovesForSelected = [];
+        updateUI();
+      }
+    }
+
+    function showPromotionModal(move) {
+      pendingPromotion = move;
+      const overlay = document.getElementById('promo-overlay');
+      const choices = document.getElementById('promo-choices');
+      choices.innerHTML = '';
+      ['q', 'r', 'b', 'n'].forEach(t => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'promo-btn';
+        btn.innerHTML = getPieceSVG(t, turn);
+        btn.addEventListener('click', () => {
+          const m = pendingPromotion;
+          pendingPromotion = null;
+          overlay.classList.add('hidden');
+          executeMove(m, t);
+        });
+        choices.appendChild(btn);
+      });
+      overlay.classList.remove('hidden');
+    }
+
+    // AI Engine (Easy / Medium / Hard)
+    const PIECE_VAL = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+    const CENTER_BONUS = [
+      [0,0,0,0,0,0,0,0],
+      [5,10,10,10,10,10,10,5],
+      [5,10,15,20,20,15,10,5],
+      [5,10,20,30,30,20,10,5],
+      [5,10,20,30,30,20,10,5],
+      [5,10,15,20,20,15,10,5],
+      [5,10,10,10,10,10,10,5],
+      [0,0,0,0,0,0,0,0]
+    ];
+
+    function evaluateBoard(b) {
+      let score = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = b[r][c];
+          if (!p) continue;
+          const val = PIECE_VAL[p.t] + (p.t !== 'k' ? CENTER_BONUS[r][c] : 0);
+          score += p.c === 'b' ? val : -val;
+        }
+      }
+      return score;
+    }
+
+    function minimax(state, depth, alpha, beta, maximizing) {
+      const legal = getLegalMoves(state.board, state.turn, state.castling, state.enPassant);
+      if (legal.length === 0) {
+        if (isInCheck(state.board, state.turn)) return maximizing ? -99999 - depth : 99999 + depth;
+        return 0;
+      }
+      if (depth === 0) return evaluateBoard(state.board);
+
+      legal.sort((a, b) => (b.capture ? 1 : 0) - (a.capture ? 1 : 0));
+
+      if (maximizing) {
+        let maxEval = -Infinity;
+        for (const m of legal) {
+          const next = applyMoveToState(state, m, 'q');
+          const ev = minimax(next, depth - 1, alpha, beta, false);
+          if (ev > maxEval) maxEval = ev;
+          if (ev > alpha) alpha = ev;
+          if (beta <= alpha) break;
+        }
+        return maxEval;
+      } else {
+        let minEval = Infinity;
+        for (const m of legal) {
+          const next = applyMoveToState(state, m, 'q');
+          const ev = minimax(next, depth - 1, alpha, beta, true);
+          if (ev < minEval) minEval = ev;
+          if (ev < beta) beta = ev;
+          if (beta <= alpha) break;
+        }
+        return minEval;
+      }
+    }
+
+    function runBotMove() {
+      if (gameOver || turn !== 'b') { botThinking = false; return; }
+      const legal = getLegalMoves(board, 'b', castling, enPassant);
+      if (legal.length === 0) { botThinking = false; return; }
+
+      let chosen;
+      if (botDifficulty === 'easy') {
+        const captures = legal.filter(m => m.capture);
+        chosen = (captures.length > 0 && Math.random() < 0.6)
+          ? captures[Math.floor(Math.random() * captures.length)]
+          : legal[Math.floor(Math.random() * legal.length)];
+      } else {
+        const depth = botDifficulty === 'medium' ? 2 : 3;
+        let bestScore = -Infinity;
+        let bestMoves = [];
+        for (const m of legal) {
+          const next = applyMoveToState({ board, turn: 'b', castling, enPassant }, m, 'q');
+          const score = minimax(next, depth - 1, -Infinity, Infinity, false);
+          if (score > bestScore) {
+            bestScore = score;
+            bestMoves = [m];
+          } else if (score === bestScore) {
+            bestMoves.push(m);
+          }
+        }
+        chosen = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+      }
+
+      botThinking = false;
+      executeMove(chosen, 'q');
+    }
+
+    // Event Listeners (Clean, single binding)
+    function setDifficulty(diff) {
+      botDifficulty = diff;
+      document.querySelectorAll('.diff-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.diff === diff);
+      });
+      const badge = document.getElementById('mode-badge');
+      if (gameMode === 'bot') {
+        badge.textContent = `Lawan Bot • ${DIFF_LABELS[botDifficulty]}`;
+      }
+    }
+
+    document.querySelectorAll('.diff-btn').forEach(btn => {
+      btn.addEventListener('click', () => setDifficulty(btn.dataset.diff));
+    });
+
+    document.getElementById('start-bot').addEventListener('click', () => {
+      initAudio();
+      gameMode = 'bot';
+      document.getElementById('menu-overlay').classList.add('hidden');
+      resetGame();
+    });
+
+    document.getElementById('start-pvp').addEventListener('click', () => {
+      initAudio();
+      gameMode = 'pvp';
+      document.getElementById('menu-overlay').classList.add('hidden');
+      resetGame();
+    });
+
+    document.getElementById('mode-badge').addEventListener('click', () => {
+      document.getElementById('menu-overlay').classList.remove('hidden');
+    });
+
+    document.getElementById('btn-menu').addEventListener('click', () => {
+      document.getElementById('menu-overlay').classList.remove('hidden');
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => resetGame());
+
+    document.getElementById('btn-undo').addEventListener('click', () => {
+      if (botThinking || history.length === 0) return;
+      const steps = gameMode === 'bot' && turn === 'w' && history.length >= 2 ? 2 : 1;
+      for (let i = 0; i < steps; i++) {
+        const prev = history.pop();
+        if (prev) {
+          board = prev.board;
+          turn = prev.turn;
+          castling = prev.castling;
+          enPassant = prev.enPassant;
+          lastMove = prev.lastMove;
+        }
+      }
+      selected = null;
+      legalMovesForSelected = [];
+      gameOver = false;
+      updateUI();
+    });
+
+    document.getElementById('btn-hints').addEventListener('click', () => {
+      showHints = !showHints;
+      document.getElementById('toggle-hints-menu').checked = showHints;
+      updateUI();
+    });
+
+    document.getElementById('toggle-hints-menu').addEventListener('change', (e) => {
+      showHints = e.target.checked;
+      updateUI();
+    });
+
+    document.getElementById('btn-chat').addEventListener('click', () => {
+      bubbleChatEnabled = !bubbleChatEnabled;
+      document.getElementById('toggle-chat-menu').checked = bubbleChatEnabled;
+      if (!bubbleChatEnabled) {
+        const layer = document.getElementById('bubble-layer');
+        if (layer) layer.innerHTML = '';
+      }
+      updateUI();
+    });
+
+    document.getElementById('toggle-chat-menu').addEventListener('change', (e) => {
+      bubbleChatEnabled = e.target.checked;
+      if (!bubbleChatEnabled) {
+        const layer = document.getElementById('bubble-layer');
+        if (layer) layer.innerHTML = '';
+      }
+      updateUI();
+    });
+
+    document.getElementById('toggle-sound-menu').addEventListener('change', (e) => {
+      soundEnabled = e.target.checked;
+    });
+
+    document.getElementById('btn-play-again').addEventListener('click', resetGame);
+    document.getElementById('btn-back-menu').addEventListener('click', () => {
+      document.getElementById('gameover-overlay').classList.add('hidden');
+      document.getElementById('menu-overlay').classList.remove('hidden');
+    });
+
+    // Boot
+    resetGame();
+  </script>
+</body>
+</html>
